@@ -1,4 +1,4 @@
-pytrain-ogr>=2.16.1
+pytrain-ogr>=2.16.3
 fastapi>=0.165.0
 pyjwt>=2.15.1
 python-dotenv>=1.2.4
