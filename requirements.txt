@@ -1,5 +1,5 @@
-pytrain-ogr>=2.16.6
-fastapi>=0.165.0
+pytrain-ogr>=2.17.2
+fastapi>=0.167.0
 pyjwt>=2.15.1
 python-dotenv>=1.2.4
 python_multipart>=0.0.34
@@ -7,5 +7,5 @@ range-key-dict>=1.1.0
 setuptools>=84.0.0
 setuptools_scm>=10.2.0
 typing-inspect>=0.9.0
-uvicorn>=0.55.0
-zeroconf>=0.154.0
+uvicorn>=0.56.0
+zeroconf>=0.154.1
