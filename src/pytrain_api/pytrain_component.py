@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Callable, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from fastapi import HTTPException, Path
 from pytrain import (
@@ -30,17 +30,24 @@ from pytrain import (
     TMCC2RRSpeedsEnum,
 )
 from pytrain.db.component_state import ComponentState
+from pytrain.db.irda_state import IrdaState
 from pytrain.db.prod_info import ProdInfo
 from pytrain.pdi.amc2_req import Amc2Req
 from pytrain.pdi.asc2_req import Asc2Req
 from pytrain.pdi.bpc2_req import Bpc2Req
-from pytrain.pdi.constants import Amc2Action, Asc2Action, Bpc2Action, PdiCommand
+from pytrain.pdi.constants import Amc2Action, Asc2Action, Bpc2Action, IrdaAction, PdiCommand
+from pytrain.pdi.irda_req import IrdaReq, IrdaSequence
+from pytrain.pdi.pdi_req import PdiReq
 from pytrain.protocol.command_def import CommandDefEnum
 from range_key_dict import RangeKeyDict
 from starlette import status
 
 from .pytrain_api import PyTrainApi
 from .response_models import StatusResponse, ok_response
+
+if TYPE_CHECKING:
+    from .pytrain_info import Asc2ControlCommand, Bpc2ControlCommand
+
 
 TMCC_RR_SPEED_MAP = {
     201: TMCC1RRSpeedsEnum.ROLL,
@@ -687,3 +694,82 @@ class PyTrainEngine(PyTrainComponent):
             if info:
                 engine_info.update(info)
         return engine_info
+
+
+class PyTrainLcs(PyTrainComponent):
+    """LCS operations with scope and mode checks before transmitting."""
+
+    def require_device(self, tmcc_id: int, label: str, mode: int | None = None) -> ComponentState:
+        state = self.state_store.query(self.scope, tmcc_id)
+        if state is None:
+            raise HTTPException(status_code=404, headers={"X-Error": "404"}, detail=f"{label} {tmcc_id} not found")
+        valid = (
+            isinstance(state, IrdaState) if label == "Sensor Track" else getattr(state, f"is_{label.lower()}", False)
+        )
+        if not valid:
+            raise HTTPException(status_code=422, detail=f"{self.scope.title} {tmcc_id} is not {label}")
+        if mode is not None and state.mode != mode:
+            raise HTTPException(status_code=422, detail=f"{label} {tmcc_id} is not in mode {mode}")
+        return state
+
+    @staticmethod
+    def send_pdi(request: PdiReq) -> StatusResponse:
+        try:
+            request.send()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ok_response(f"{request.__class__.__name__} command sent to {request.tmcc_id}")
+
+    def sensor_mode(self, tmcc_id: int) -> dict[str, Any]:
+        state = self.require_device(tmcc_id, "Sensor Track")
+        sequence = state.sequence
+        return {
+            "tmcc_id": tmcc_id,
+            "mode": sequence.value if sequence is not None else None,
+            "sequence": sequence.name.lower() if sequence is not None else None,
+        }
+
+    def sensor_report(self, tmcc_id: int) -> dict[str, Any]:
+        state = self.require_device(tmcc_id, "Sensor Track")
+        return {
+            "tmcc_id": tmcc_id,
+            "engine_id": state.last_engine_id or None,
+            "train_id": state.last_train_id or None,
+            "direction": state.last_direction.name.lower(),
+        }
+
+    def set_sensor_mode(self, tmcc_id: int, mode: int, strict: bool = True) -> StatusResponse:
+        if strict:
+            self.require_device(tmcc_id, "Sensor Track")
+        return self.send_pdi(IrdaReq(tmcc_id, PdiCommand.IRDA_SET, IrdaAction.SEQUENCE, sequence=IrdaSequence(mode)))
+
+    def asc2_control(self, tmcc_id: int, cmd: Asc2ControlCommand) -> StatusResponse:
+        if cmd.strict:
+            self.require_device(tmcc_id, "ASC2", cmd.mode)
+        duration = cmd.duration if cmd.duration is not None else 0
+        if cmd.mode == 0:
+            action = Asc2Action.CONTROL1
+            params = {"values": int(cmd.state == OnOffOption.ON), "time": duration}
+        elif cmd.mode == 1 and cmd.sub_id is not None:
+            action = Asc2Action.CONTROL3
+            params = {"sub_id": cmd.sub_id, "time": duration}
+        elif cmd.mode == 1:
+            action = Asc2Action.CONTROL2
+            params = {"values": cmd.values, "valids": cmd.valids}
+        else:
+            action = Asc2Action.CONTROL4 if cmd.mode == 2 else Asc2Action.CONTROL5
+            params = {"values": int(cmd.position == SwitchPosition.OUT)}
+            if cmd.mode == 2:
+                params["time"] = duration
+        return self.send_pdi(Asc2Req(tmcc_id, PdiCommand.ASC2_SET, action, scope=self.scope, **params))
+
+    def bpc2_control(self, tmcc_id: int, cmd: Bpc2ControlCommand) -> StatusResponse:
+        if cmd.strict:
+            self.require_device(tmcc_id, "BPC2", cmd.mode)
+        actions = (Bpc2Action.CONTROL1, Bpc2Action.CONTROL2, Bpc2Action.CONTROL3, Bpc2Action.CONTROL4)
+        params = (
+            {"state": int(cmd.state == OnOffOption.ON)}
+            if cmd.mode in {0, 2}
+            else {"values": cmd.values, "valids": cmd.valids}
+        )
+        return self.send_pdi(Bpc2Req(tmcc_id, PdiCommand.BPC2_SET, actions[cmd.mode], scope=self.scope, **params))

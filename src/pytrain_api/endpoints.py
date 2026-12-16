@@ -56,6 +56,7 @@ from .pytrain_component import (
     PyTrainAccessory,
     PyTrainComponent,
     PyTrainEngine,
+    PyTrainLcs,
     PyTrainSwitch,
     SmokeOption,
     SwitchPosition,
@@ -65,10 +66,12 @@ from .pytrain_info import (
     Amc2LampCommand,
     Amc2MotorCommand,
     Asc2Command,
+    Asc2ControlCommand,
     AuxCommand,
     BellCommand,
     BlockInfo,
     Bpc2Command,
+    Bpc2ControlCommand,
     ComponentInfo,
     EngineInfo,
     HornCommand,
@@ -77,6 +80,9 @@ from .pytrain_info import (
     RelativeSpeedCommand,
     ResetCommand,
     RouteInfo,
+    SensorTrackModeCommand,
+    SensorTrackModeInfo,
+    SensorTrackReportInfo,
     SpeedCommand,
     SwitchInfo,
     TrainInfo,
@@ -991,6 +997,84 @@ async def get_accessory(
     tmcc_id: Annotated[int, PyTrainComponent.id_path(label="Accessory")],
 ) -> AccessoryInfo:
     return AccessoryInfo(**_accessory.get(tmcc_id))
+
+
+_sensor_track = PyTrainLcs(CommandScope.IRDA)
+
+
+@api_get(
+    router,
+    "/sensor_track/{tmcc_id:int}/mode",
+    name="SensorTrack.Mode",
+    summary="Get cached Sensor Track mode",
+    response_model=SensorTrackModeInfo,
+    include_404=True,
+    labels=["Mobile"],
+)
+async def sensor_track_mode(
+    tmcc_id: Annotated[int, PyTrainComponent.id_path(label="Sensor Track")],
+) -> SensorTrackModeInfo:
+    return SensorTrackModeInfo(**_sensor_track.sensor_mode(tmcc_id))
+
+
+@mobile_post(
+    router,
+    "/sensor_track/{tmcc_id:int}/mode",
+    name="SensorTrack.SetMode",
+    errors=(404,),
+    description="Send an IRDA sequence command. Read-back returns the last mode reported by the module.",
+)
+async def set_sensor_track_mode(
+    tmcc_id: Annotated[int, PyTrainComponent.id_path(label="Sensor Track")],
+    cmd: SensorTrackModeCommand = Body(...),
+) -> StatusResponse:
+    return _sensor_track.set_sensor_mode(tmcc_id, cmd.mode, strict=cmd.strict)
+
+
+@api_get(
+    router,
+    "/sensor_track/{tmcc_id:int}/last_report",
+    name="SensorTrack.LastReport",
+    summary="Get the last cached Sensor Track crossing",
+    response_model=SensorTrackReportInfo,
+    include_404=True,
+    labels=["Mobile"],
+    description="Engine/train IDs are null until a crossing is reported; a zero train ID is returned as null.",
+)
+async def sensor_track_last_report(
+    tmcc_id: Annotated[int, PyTrainComponent.id_path(label="Sensor Track")],
+) -> SensorTrackReportInfo:
+    return SensorTrackReportInfo(**_sensor_track.sensor_report(tmcc_id))
+
+
+@mobile_post(
+    router,
+    "/asc2/{tmcc_id:int}/control",
+    name="Asc2.Control",
+    errors=(404,),
+    description="Operate an ASC2 in its existing mode (0–3); this does not reconfigure the module.",
+)
+async def asc2_control(
+    tmcc_id: Annotated[int, PyTrainComponent.id_path(label="ASC2")],
+    cmd: Asc2ControlCommand = Body(...),
+) -> StatusResponse:
+    scope = CommandScope.SWITCH if cmd.mode in {2, 3} else CommandScope.ACC
+    return PyTrainLcs(scope).asc2_control(tmcc_id, cmd)
+
+
+@mobile_post(
+    router,
+    "/bpc2/{tmcc_id:int}/control",
+    name="Bpc2.Control",
+    errors=(404,),
+    description="Operate a BPC2 in its existing mode (0–3); this does not reconfigure the module.",
+)
+async def bpc2_control(
+    tmcc_id: Annotated[int, PyTrainComponent.id_path(label="BPC2")],
+    cmd: Bpc2ControlCommand = Body(...),
+) -> StatusResponse:
+    scope = CommandScope.TRAIN if cmd.mode in {0, 1} else CommandScope.ACC
+    return PyTrainLcs(scope).bpc2_control(tmcc_id, cmd)
 
 
 @legacy_post(router, "/accessory/{tmcc_id:int}/amc2_motor_req", name="Accessory.Amc2MotorReq")

@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .pytrain_component import AuxOption, BellOption, Component, HornOption, OnOffOption
+from .pytrain_component import AuxOption, BellOption, Component, HornOption, OnOffOption, SwitchPosition
 
 
 def command_config(*, examples: list[dict[str, Any]] | None = None) -> ConfigDict:
@@ -387,3 +387,109 @@ class AuxCommand(BaseModel):
     aux_req: AuxOption = Field(..., description="Aux 1, Aux2, or Aux 3")
     number: int | None = Field(None, ge=0, le=9, description="Optional number (0 - 9)", examples=[None])
     duration: float | None = Field(default=None, gt=0.0, description="Optional duration (seconds)")
+
+
+class SensorTrackModeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: int = Field(..., ge=0, le=9, strict=True, description="IRDA sequence number (0–9)")
+    strict: bool = Field(True, description="Require a discovered Sensor Track")
+
+
+class SensorTrackModeInfo(BaseModel):
+    tmcc_id: int
+    mode: int | None
+    sequence: str | None
+
+
+class SensorTrackReportInfo(BaseModel):
+    tmcc_id: int
+    engine_id: int | None
+    train_id: int | None
+    direction: Literal["l2r", "r2l", "unknown"]
+
+
+class Asc2ControlCommand(BaseModel):
+    model_config = command_config(
+        examples=[
+            {"mode": 0, "state": "on"},
+            {"mode": 1, "values": 5, "valids": 7},
+            {"mode": 1, "sub_id": 4, "duration": 1.5},
+            {"mode": 2, "position": "out", "duration": 1.0},
+            {"mode": 3, "position": "thru"},
+        ]
+    )
+    mode: int = Field(
+        ...,
+        ge=0,
+        le=3,
+        strict=True,
+        description="0: eight accessory IDs; 1: one accessory ID; 2: pulsed switches; 3: latched switches",
+    )
+    state: OnOffOption | None = None
+    values: int | None = Field(None, ge=0, le=255, strict=True, description="Relay bit mask; bit 0 is relay 1")
+    valids: int | None = Field(None, ge=1, le=255, strict=True, description="Mask selecting which relays to change")
+    sub_id: int | None = Field(None, ge=1, le=8, strict=True, description="Relay to pulse in single-ID mode")
+    position: SwitchPosition | None = None
+    duration: float | None = Field(
+        None,
+        ge=0,
+        le=2.55,
+        multiple_of=0.01,
+        description="Seconds; 0 latches in mode 0, or selects the default 1-second pulse",
+    )
+    strict: bool = Field(True, description="Require a discovered ASC2 in the requested mode")
+
+    @model_validator(mode="after")
+    def validate_operation(self):
+        supplied = {
+            name
+            for name in ("state", "values", "valids", "sub_id", "position", "duration")
+            if getattr(self, name) is not None
+        }
+        if self.mode == 0:
+            required, allowed = {"state"}, {"state", "duration"}
+        elif self.mode == 1 and self.sub_id is not None:
+            required, allowed = {"sub_id"}, {"sub_id", "duration"}
+        elif self.mode == 1:
+            required = allowed = {"values", "valids"}
+        elif self.mode == 2:
+            required, allowed = {"position"}, {"position", "duration"}
+        else:
+            required = allowed = {"position"}
+        if not required <= supplied or not supplied <= allowed:
+            raise ValueError(f"Mode {self.mode} requires {sorted(required)} and permits only {sorted(allowed)}")
+        if self.mode == 0 and self.state == OnOffOption.OFF and self.duration not in (None, 0):
+            raise ValueError("An off command cannot have a duration")
+        return self
+
+
+class Bpc2ControlCommand(BaseModel):
+    model_config = command_config(
+        examples=[
+            {"mode": 0, "state": "on"},
+            {"mode": 1, "values": 5, "valids": 7},
+            {"mode": 2, "state": "off"},
+            {"mode": 3, "values": 0, "valids": 255},
+        ]
+    )
+    mode: int = Field(
+        ...,
+        ge=0,
+        le=3,
+        strict=True,
+        description="0: eight train IDs; 1: one train ID; 2: eight accessory IDs; 3: one accessory ID",
+    )
+    state: OnOffOption | None = None
+    values: int | None = Field(None, ge=0, le=255, strict=True, description="Relay bit mask; bit 0 is relay 1")
+    valids: int | None = Field(None, ge=1, le=255, strict=True, description="Mask selecting which relays to change")
+    strict: bool = Field(True, description="Require a discovered BPC2 in the requested mode")
+
+    @model_validator(mode="after")
+    def validate_operation(self):
+        if self.mode in {0, 2}:
+            valid = self.state is not None and self.values is None and self.valids is None
+        else:
+            valid = self.state is None and self.values is not None and self.valids is not None
+        if not valid:
+            raise ValueError("Modes 0/2 require state only; modes 1/3 require values and valids only")
+        return self

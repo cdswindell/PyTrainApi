@@ -291,3 +291,57 @@ to the system running __PyTrain API__. This requires:
 
 These steps are not required but are suggested if you leave your layout unattended and powered on
 to prevent unwanted access.
+
+## LCS module APIs
+
+The following endpoints use the JSON API style and require the usual `X-API-Key` header.
+All paths below are relative to `/pytrain/v1`.
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/sensor_track/{id}/mode` | Last reported mode number and sequence name |
+| POST | `/sensor_track/{id}/mode` | Set the sequence with `{"mode": 3}` |
+| GET | `/sensor_track/{id}/last_report` | Last crossing's `engine_id`, `train_id`, and `direction` |
+| POST | `/asc2/{id}/control` | Operate an ASC2 in any of its four configured modes |
+| POST | `/bpc2/{id}/control` | Operate a BPC2 in any of its four configured modes |
+
+Sensor Track modes are 0 (none), 1/2 (crossing signal in either direction),
+3/4 (bell in either direction), 5/6 (journey begin/end), 7/8 (slow/normal speed),
+and 9 (recording). The first member of each pair acts right-to-left; the second reverses
+that behavior. GET responses use PyTrain's cache. Mode and sequence are null until known;
+engine and train IDs are null until reported, and a zero ID is represented as null.
+Direction is `l2r`, `r2l`, or `unknown`. Setting a mode sends a command; the cached mode
+changes when the module reports it, rather than when the command is accepted.
+
+ASC2 control bodies:
+
+| Mode | Body example | Operation |
+|---|---|---|
+| 0 | `{"mode": 0, "state": "on"}` | Relay at the addressed accessory ID; optional `duration` |
+| 1 | `{"mode": 1, "values": 5, "valids": 7}` | Update selected relays at the module's single accessory ID |
+| 1 | `{"mode": 1, "sub_id": 4, "duration": 1.5}` | Pulse relay 4 at the module's single accessory ID |
+| 2 | `{"mode": 2, "position": "out", "duration": 1.0}` | Pulsed switch at the addressed switch ID |
+| 3 | `{"mode": 3, "position": "thru"}` | Latched switch at the addressed switch ID |
+
+Durations are 0–2.55 seconds in 0.01-second increments. Omitted/zero duration latches
+mode 0 on; it selects the default one-second pulse for mode 1 pulse and mode 2 commands.
+Mode 3 does not accept duration. These commands operate the existing module mode;
+they do not reprogram its configuration.
+
+BPC2 control bodies:
+
+| Mode | Body example | Addressing |
+|---|---|---|
+| 0 | `{"mode": 0, "state": "on"}` | Eight train IDs, one relay per ID |
+| 1 | `{"mode": 1, "values": 5, "valids": 7}` | Single train ID, relay masks |
+| 2 | `{"mode": 2, "state": "off"}` | Eight accessory IDs, one relay per ID |
+| 3 | `{"mode": 3, "values": 0, "valids": 255}` | Single accessory ID, relay masks |
+
+For relay masks, bit 0 selects relay 1 through bit 7 for relay 8. `values` sets the
+on/off bits; `valids` selects the relays to change. For example, values 5 and valids 7
+turn relays 1 and 3 on, relay 2 off, and leave the other relays unchanged.
+
+All new POST commands default to `"strict": true`: the module must be discovered and,
+for ASC2/BPC2, match the requested mode. Missing modules return 404; wrong module types,
+mode mismatches, and invalid bodies return 422. Use `"strict": false` to send without
+discovery validation. The existing accessory and switch endpoints remain available.

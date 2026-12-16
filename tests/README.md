@@ -21,6 +21,9 @@ python -m pytest tests/pytrain_api --cov=src.pytrain_api.endpoints --cov-branch 
   and route metadata helpers.
 - `test_endpoint_commands.py`: every component command route, both legacy and
   mobile aliases, exact command arguments, defaults, options, and backend errors.
+- `test_endpoint_lcs.py`: Sensor Track cached mode and crossing reports, sequence commands,
+  all ASC2/BPC2 control actions, wire payloads, scopes, strict discovery and mode checks,
+  validation, authentication, transport failures, and mobile OpenAPI metadata.
 - `test_endpoint_reads.py`: list/detail responses, filtering, normalization,
   missing state, and engine product information.
 - `test_endpoint_validation.py`: authentication, ID boundaries, invalid query

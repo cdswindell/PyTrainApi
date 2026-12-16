@@ -19,6 +19,8 @@ from src.pytrain_api.pytrain_component import (
 )
 from src.pytrain_api.response_models import ok_response
 
+from .test_endpoint_lcs import PREFIX, VALID_POSTS
+
 
 @dataclass
 class CommandCase:
@@ -429,8 +431,9 @@ def test_every_component_command_route_has_a_success_case():
         for route in endpoints.router.routes
         if "POST" in route.methods and "cli_req" not in route.path and not route.path.startswith("/pytrain/v1/system/")
     ]
+    success_urls = [case.url for case in COMMAND_CASES] + [f"{PREFIX}/{path}" for path, _body in VALID_POSTS]
     for route in routes:
-        assert any(route.path_regex.fullmatch(case.url) for case in COMMAND_CASES), route.path
+        assert any(route.path_regex.fullmatch(url) for url in success_urls), route.path
 
 
 @pytest.mark.parametrize("case", COMMAND_CASES, ids=lambda case: f"{case.component}/{case.path}")
