@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from pathlib import Path as FilePath
 import re
 import secrets
 import uuid
@@ -18,7 +19,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Callable, Iterable, TypeVar
 
 import jwt
-from dotenv import find_dotenv, load_dotenv
+from dotenv import find_dotenv
+from pytrain_env import prepare_environment
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Path, Query, Request, Security, status
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
@@ -102,7 +104,7 @@ DEFAULT_API_SERVER_VALUE = "[SERVER DOMAIN/IP ADDRESS NAME YOU GAVE TO ALEXA SKI
 API_KEYS: dict[str, str] = dict()
 
 # Load environment variables that drive behavior
-load_dotenv(find_dotenv())
+prepare_environment(find_dotenv(usecwd=True) or FilePath.cwd() / ".env")
 SECRET_KEY = os.environ.get("SECRET_KEY")
 SECRET_PHRASE = os.environ.get("SECRET_PHRASE") if os.environ.get("SECRET_PHRASE") else "PYTRAINAPI"
 API_TOKEN = os.environ.get("API_TOKEN")

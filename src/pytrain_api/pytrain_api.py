@@ -16,12 +16,12 @@ import subprocess
 import sys
 import threading
 import uuid
-from datetime import datetime
 from time import sleep
 from typing import Any, cast
 
 import uvicorn
-from dotenv import find_dotenv, load_dotenv
+from dotenv import dotenv_values, find_dotenv
+from pytrain_env import prepare_environment, update_environment
 from pytrain import PROGRAM_NAME, PyTrain, PyTrainExitStatus, is_linux
 from pytrain.utils.argument_parser import PyTrainArgumentParser
 from pytrain.utils.ip_tools import get_ip_address
@@ -96,9 +96,12 @@ class PyTrainApi:
                 self.write_env()
                 return
 
-            # if .env file is empty, create it and restart
-            if not find_dotenv():
-                log.warning("No .env file found, creating one and restarting...")
+            # Shared preparation may have created a file containing only common
+            # settings. Generate the API's own configuration in that case too.
+            env_file = find_dotenv(usecwd=True)
+            env_settings = dotenv_values(env_file) if env_file else {}
+            if not any(env_settings.get(key) for key in ("SECRET_KEY", "API_TOKEN", "ALGORITHM", "API_SERVER")):
+                log.warning("No API environment settings found, creating them and restarting...")
                 self.write_env()
                 self._is_server = True
                 self.relaunch(PyTrainExitStatus.RESTART)
@@ -379,34 +382,24 @@ class PyTrainApi:
         algorithm = "HS256"
         alexa_exp = 60
 
-        # look for existing file, if present, create a backup
-        env_file = find_dotenv()
-        if env_file:
-            load_dotenv(env_file)
-            api_server = os.environ.get("API_SERVER") if os.environ.get("API_SERVER") else api_server
-            algorithm = os.environ.get("ALGORITHM") if os.environ.get("ALGORITHM") else algorithm
-            alexa_exp = (
-                int(os.environ.get("ALEXA_TOKEN_EXP_MIN")) if os.environ.get("ALEXA_TOKEN_EXP_MIN") else alexa_exp
-            )
+        # Preserve unrelated settings while explicitly regenerating API credentials.
+        env_file = find_dotenv(usecwd=True) or ".env"
+        prepare_environment(env_file)
+        api_server = os.environ.get("API_SERVER") or api_server
+        algorithm = os.environ.get("ALGORITHM") or algorithm
+        alexa_exp = int(os.environ.get("ALEXA_TOKEN_EXP_MIN") or alexa_exp)
+        if os.path.isfile(env_file):
+            import shutil
 
-            env_file = os.path.relpath(env_file, os.getcwd())
-            log.info(f"Renaming {env_file} to {env_file}.bak... ")
-            os.rename(env_file, f"{env_file}.bak")
-        else:
-            env_file = ".env"  # write file in current directory
-        with open(env_file, "w") as f:
-            log.info(f"Creating {env_file}...")
-            f.write("#\n")
-            f.write(f"# {API_NAME} env \n")
-            f.write("#\n")
-            f.write(f"# Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-            f.write("#\n")
-            f.write(f'ALGORITHM="{algorithm}"\n')
-            log.info("Creating SECRET_KEY...")
-            secret = create_secret()
-            f.write(f'SECRET_KEY="{secret}"\n')
-            f.write(f"ALEXA_TOKEN_EXP_MIN={alexa_exp}\n")
-            log.info("Creating API_TOKEN...")
-            f.write(f'API_TOKEN="{create_api_token(secret=secret)}"\n')
-            f.write("UNSECURE_TOKENS=\n")
-            f.write(f'API_SERVER="{api_server}"\n')
+            shutil.copyfile(env_file, f"{env_file}.bak")
+        log.info("Updating %s...", env_file)
+        secret = create_secret()
+        values = {
+            "ALGORITHM": algorithm,
+            "SECRET_KEY": secret,
+            "ALEXA_TOKEN_EXP_MIN": str(alexa_exp),
+            "API_TOKEN": create_api_token(secret=secret),
+            "UNSECURE_TOKENS": "",
+            "API_SERVER": api_server,
+        }
+        update_environment(env_file, values)
