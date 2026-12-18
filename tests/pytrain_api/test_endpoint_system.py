@@ -204,7 +204,7 @@ def test_cli_propagates_http_errors_and_translates_runtime_errors(client, header
     ("path", "params", "location", "error_type"),
     [
         ("engine/0", {"command": "-stop"}, ["path", "tmcc_id"], "greater_than_equal"),
-        ("engine/100", {"command": "-stop"}, ["path", "tmcc_id"], "less_than_equal"),
+        ("engine/10000", {"command": "-stop"}, ["path", "tmcc_id"], "less_than_equal"),
         ("unknown/1", {"command": "-stop"}, ["path", "component"], "enum"),
         ("engine/1", {}, ["query", "command"], "missing"),
     ],

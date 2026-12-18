@@ -22,6 +22,7 @@ import jwt
 from dotenv import find_dotenv
 from pytrain_env import prepare_environment
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Path, Query, Request, Security, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
@@ -915,12 +916,24 @@ async def send_command(
             title="TMCC ID",
             description="TMCC ID of the component to control",
             ge=1,
-            le=99,
+            le=9999,
         ),
     ],
     command: Annotated[str, Query(description=f"{PROGRAM_NAME} CLI command")],
     is_tmcc: Annotated[str | None, Query(description="Send TMCC-style commands")] = None,
 ) -> StatusResponse:
+    if component not in {Component.ENGINE, Component.TRAIN} and tmcc_id > 99:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "less_than_equal",
+                    "loc": ("path", "tmcc_id"),
+                    "msg": "Input should be less than or equal to 99",
+                    "input": tmcc_id,
+                    "ctx": {"le": 99},
+                }
+            ]
+        )
     try:
         if component in [Component.ENGINE, Component.TRAIN]:
             tmcc = " -tmcc" if is_tmcc is not None else ""

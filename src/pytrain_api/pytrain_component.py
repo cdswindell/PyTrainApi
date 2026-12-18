@@ -406,6 +406,9 @@ class PyTrainEngine(PyTrainComponent):
         return "engine" if self.scope == CommandScope.ENGINE else "train"
 
     def is_tmcc(self, tmcc_id: int) -> bool:
+        # Four-digit addresses require Legacy even before their state is cached.
+        if tmcc_id > 99:
+            return False
         state = self.state_store.query(self.scope, tmcc_id)
         if isinstance(state, ComponentState):
             return state.is_tmcc if state else True
