@@ -28,11 +28,11 @@ classifiers = [
 license = { file = "LICENSE" }
 
 dependencies = [
-    "pytrain-ogr >= 2.20.0",
+    "pytrain-ogr >= 2.20.1",
     "fastapi >= 0.168.2",
     "pyjwt >= 2.15.1",
     "python-dotenv >= 1.2.4",
-    "python_multipart >= 0.0.36",
+    "python_multipart >= 0.0.37",
     "range-key-dict >= 1.1.0",
     "setuptools >= 84.0.0",
     "setuptools_scm >= 10.2.0",
